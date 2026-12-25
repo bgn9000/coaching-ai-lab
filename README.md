@@ -7,4 +7,4 @@
 | Tâches d'agent (terminal, multi-étapes) | 7,5 | 9 | 6,5 | 7 |
 | **Vitesse (10 = le plus rapide)** | 9,5 | 9 | 6 | 5 |
 | **Mémoire (10 = la plus économe)** | 7 | 5 | 8 | 7 |
-| Mémoire | environ 22 Go en pic [1] | environ 32-36 Go [3] | environ 17 Go  | environ 24 Go  |
+| Mémoire | environ 22 Go en pic | environ 32-36 Go | environ 17 Go  | environ 24 Go  |
