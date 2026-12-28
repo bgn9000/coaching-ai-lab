@@ -3,8 +3,15 @@ import warnings
 import logging
 import gc
 import streamlit as st
-from mlx_lm import load, generate
+import mlx.core as mx
+from mlx_lm import load as mlx_lm_load, generate as mlx_lm_generate
 from mlx_lm.sample_utils import make_sampler
+
+try:
+    from mlx_vlm import load as mlx_vlm_load, generate as mlx_vlm_generate
+    HAS_MLX_VLM = True
+except ImportError:
+    HAS_MLX_VLM = False
 
 # Masquer la verbosité
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
@@ -24,7 +31,7 @@ st.set_page_config(
 )
 
 # ==========================================
-# 1. DÉCOUVERTE ET INITIALISATION DU MODÈLE MLX
+# 1. DÉCOUVERTE, MÉMOIRE ET MODÈLE MLX / VLM
 # ==========================================
 def discover_local_models(models_dir="./models"):
     if not os.path.isdir(models_dir):
@@ -38,10 +45,65 @@ def discover_local_models(models_dir="./models"):
             discovered.append(full_path)
     return sorted(discovered, key=lambda p: p.lower())
 
-@st.cache_resource
+def clear_mlx_memory():
+    gc.collect()
+    if hasattr(mx, "clear_cache"):
+        mx.clear_cache()
+    elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
+        mx.metal.clear_cache()
+
+@st.cache_resource(max_entries=1)
 def load_local_model(model_path):
-    model, tokenizer = load(model_path)
-    return model, tokenizer
+    try:
+        model, tokenizer = mlx_lm_load(model_path)
+        return model, tokenizer, "mlx-lm"
+    except Exception as e_lm:
+        if HAS_MLX_VLM:
+            try:
+                model, processor = mlx_vlm_load(model_path)
+                return model, processor, "mlx-vlm"
+            except Exception as e_vlm:
+                raise RuntimeError(f"mlx-lm: {e_lm} | mlx-vlm: {e_vlm}") from e_vlm
+        raise e_lm
+
+def format_chat_prompt(tokenizer_or_processor, messages):
+    tok = getattr(tokenizer_or_processor, "tokenizer", tokenizer_or_processor)
+    try:
+        return tok.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False
+        )
+    except TypeError:
+        return tok.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True
+        )
+
+def generate_text(model, tokenizer_or_processor, backend, prompt_formatted, max_tokens, temp, top_p=0.90):
+    if backend == "mlx-vlm":
+        res = mlx_vlm_generate(
+            model,
+            tokenizer_or_processor,
+            prompt=prompt_formatted,
+            max_tokens=max_tokens,
+            temperature=temp,
+            top_p=top_p,
+            verbose=False
+        )
+        return res.text if hasattr(res, "text") else str(res)
+    else:
+        sampler = make_sampler(temp=temp, top_p=top_p)
+        return mlx_lm_generate(
+            model,
+            tokenizer_or_processor,
+            prompt=prompt_formatted,
+            max_tokens=max_tokens,
+            sampler=sampler,
+            verbose=False
+        )
 
 # ==========================================
 # 2. BARRE LATÉRALE & ARCHIVAGE DE L'HISTORIQUE
@@ -88,12 +150,25 @@ max_tokens_setting = st.sidebar.slider(
 )
 
 if not selected_model_path:
+    if st.session_state.get("loaded_model_path"):
+        load_local_model.clear()
+        clear_mlx_memory()
+        st.session_state.loaded_model_path = ""
     st.info("👈 Veuillez sélectionner ou saisir un modèle dans la barre latérale pour commencer.")
     st.stop()
 
+# Libération explicite de la RAM/VRAM lors d'un changement de modèle
+if st.session_state.get("loaded_model_path") != selected_model_path:
+    load_local_model.clear()
+    clear_mlx_memory()
+    st.session_state.loaded_model_path = selected_model_path
+
 try:
-    model, tokenizer = load_local_model(selected_model_path)
+    model, tokenizer, backend = load_local_model(selected_model_path)
 except Exception as e:
+    load_local_model.clear()
+    clear_mlx_memory()
+    st.session_state.loaded_model_path = ""
     st.error(f"❌ Erreur lors du chargement du modèle : {e}")
     st.stop()
 
@@ -122,7 +197,7 @@ if st.session_state.past_conversations:
                 st.markdown(f"**{icon} {m['role'].capitalize()} :** {m['content']}")
 
 st.sidebar.markdown("---")
-st.sidebar.caption(f"Moteur : **MLX Native ({selected_model_path})**")
+st.sidebar.caption(f"Moteur : **{backend} ({selected_model_path})**")
 st.sidebar.caption("Mode : **Direct / Sans RAG**")
 
 # ==========================================
@@ -142,7 +217,7 @@ RÈGLES :
 # 4. INTERFACE CHAT DIRECTE
 # ==========================================
 st.title("💭 Sparring Partner")
-st.caption(f"Modèle : **{selected_model_path}** | Mode : **Direct (Sans RAG)**")
+st.caption(f"Modèle : **{selected_model_path}** (`{backend}`) | Mode : **Direct (Sans RAG)**")
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -158,25 +233,19 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
         for msg in st.session_state.messages[-12:]:
             chat_messages.append({"role": msg["role"], "content": msg["content"]})
 
-        prompt_formatted = tokenizer.apply_chat_template(
-                chat_messages, 
-                tokenize=False, 
-                add_generation_prompt=True,
-                enable_thinking=False
-        )
-
-        sampler_final = make_sampler(temp=temp_setting, top_p=0.90)
+        prompt_formatted = format_chat_prompt(tokenizer, chat_messages)
 
         with st.spinner("🧠 Réflexion en cours..."):
-            response = generate(
+            response = generate_text(
                 model,
                 tokenizer,
-                prompt=prompt_formatted,
+                backend,
+                prompt_formatted,
                 max_tokens=max_tokens_setting,
-                sampler=sampler_final,
-                verbose=False
+                temp=temp_setting,
+                top_p=0.90
             )
-            gc.collect()
+            clear_mlx_memory()
 
         st.markdown(response)
 

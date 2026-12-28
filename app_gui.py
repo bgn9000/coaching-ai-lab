@@ -4,10 +4,17 @@ import warnings
 import logging
 import gc
 import streamlit as st
-from mlx_lm import load, generate
+import mlx.core as mx
+from mlx_lm import load as mlx_lm_load, generate as mlx_lm_generate
 from mlx_lm.sample_utils import make_sampler
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
+
+try:
+    from mlx_vlm import load as mlx_vlm_load, generate as mlx_vlm_generate
+    HAS_MLX_VLM = True
+except ImportError:
+    HAS_MLX_VLM = False
 
 # Masquer la verbosité
 os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
@@ -27,7 +34,7 @@ st.set_page_config(
 )
 
 # ==========================================
-# 1. DÉCOUVERTE, MODÈLE MLX ET CHROMADB
+# 1. DÉCOUVERTE, MÉMOIRE, MODÈLE MLX/VLM ET CHROMADB
 # ==========================================
 def discover_local_models(models_dir="./models"):
     if not os.path.isdir(models_dir):
@@ -41,10 +48,65 @@ def discover_local_models(models_dir="./models"):
             discovered.append(full_path)
     return sorted(discovered, key=lambda p: p.lower())
 
-@st.cache_resource
+def clear_mlx_memory():
+    gc.collect()
+    if hasattr(mx, "clear_cache"):
+        mx.clear_cache()
+    elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
+        mx.metal.clear_cache()
+
+@st.cache_resource(max_entries=2)
 def load_orsc_model(model_path):
-    model, tokenizer = load(model_path)
-    return model, tokenizer
+    try:
+        model, tokenizer = mlx_lm_load(model_path)
+        return model, tokenizer, "mlx-lm"
+    except Exception as e_lm:
+        if HAS_MLX_VLM:
+            try:
+                model, processor = mlx_vlm_load(model_path)
+                return model, processor, "mlx-vlm"
+            except Exception as e_vlm:
+                raise RuntimeError(f"mlx-lm: {e_lm} | mlx-vlm: {e_vlm}") from e_vlm
+        raise e_lm
+
+def format_chat_prompt(tokenizer_or_processor, messages):
+    tok = getattr(tokenizer_or_processor, "tokenizer", tokenizer_or_processor)
+    try:
+        return tok.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False
+        )
+    except TypeError:
+        return tok.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True
+        )
+
+def generate_text(model, tokenizer_or_processor, backend, prompt_formatted, max_tokens, temp, top_p=0.90):
+    if backend == "mlx-vlm":
+        res = mlx_vlm_generate(
+            model,
+            tokenizer_or_processor,
+            prompt=prompt_formatted,
+            max_tokens=max_tokens,
+            temperature=temp,
+            top_p=top_p,
+            verbose=False
+        )
+        return res.text if hasattr(res, "text") else str(res)
+    else:
+        sampler = make_sampler(temp=temp, top_p=top_p)
+        return mlx_lm_generate(
+            model,
+            tokenizer_or_processor,
+            prompt=prompt_formatted,
+            max_tokens=max_tokens,
+            sampler=sampler,
+            verbose=False
+        )
 
 @st.cache_resource
 def init_vectorstore_cpu():
@@ -100,6 +162,13 @@ step1_manual_path = ""
 if selected_step1_option == "Autre (saisie manuelle)":
     step1_manual_path = st.sidebar.text_input("Chemin modèle Étape 1 ou ID Hugging Face :")
 
+if selected_step1_option == "Même modèle que le principal":
+    step1_model_name = selected_model_path
+elif selected_step1_option == "Autre (saisie manuelle)":
+    step1_model_name = step1_manual_path.strip() or selected_model_path
+else:
+    step1_model_name = selected_step1_option
+
 temp_setting = st.sidebar.slider(
     "Température (Créativité) :",
     min_value=0.0,
@@ -131,12 +200,26 @@ except Exception as e:
     st.stop()
 
 if not selected_model_path:
+    if st.session_state.get("loaded_models"):
+        load_orsc_model.clear()
+        clear_mlx_memory()
+        st.session_state.loaded_models = None
     st.info("👈 Veuillez sélectionner ou saisir un modèle dans la barre latérale pour commencer.")
     st.stop()
 
+# Libération explicite de la RAM/VRAM dès qu'un modèle change
+current_model_pair = (selected_model_path, step1_model_name)
+if st.session_state.get("loaded_models") != current_model_pair:
+    load_orsc_model.clear()
+    clear_mlx_memory()
+    st.session_state.loaded_models = current_model_pair
+
 try:
-    model, tokenizer = load_orsc_model(selected_model_path)
+    model, tokenizer, backend = load_orsc_model(selected_model_path)
 except Exception as e:
+    load_orsc_model.clear()
+    clear_mlx_memory()
+    st.session_state.loaded_models = None
     st.error(f"❌ Erreur lors du chargement du modèle : {e}")
     st.stop()
 
@@ -165,7 +248,7 @@ if st.session_state.past_conversations:
                 st.markdown(f"**{icon} {m['role'].capitalize()} :** {m['content']}")
 
 st.sidebar.markdown("---")
-st.sidebar.caption(f"Moteur : **MLX Native ({selected_model_path})**")
+st.sidebar.caption(f"Moteur : **{backend} ({selected_model_path})**")
 st.sidebar.caption(f"ChromaDB : **{vectorstore._collection.count()} chunks (CPU)** | {filter_status}")
 
 # ==========================================
@@ -204,7 +287,7 @@ FORMAT :
 # 4. INTERFACE CHAT ET FLUX DÉCOMPOSÉ
 # ==========================================
 st.title("🤝 Compagnon ORSC")
-st.caption(f"Modèle : **{selected_model_path}** | Mode RAG : **{filter_status}**")
+st.caption(f"Modèle : **{selected_model_path}** (`{backend}`) | Mode RAG : **{filter_status}**")
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -219,17 +302,10 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
         # ----------------------------------------------------
         # ÉTAPE 1 : Extraction purement RAG (Bibliothécaire ORSC)
         # ----------------------------------------------------
-        if selected_step1_option == "Même modèle que le principal":
-            step1_model_name = selected_model_path
-        elif selected_step1_option == "Autre (saisie manuelle)":
-            step1_model_name = step1_manual_path.strip() or selected_model_path
-        else:
-            step1_model_name = selected_step1_option
-
         if step1_model_name != selected_model_path:
-            model_step1, tokenizer_step1 = load_orsc_model(step1_model_name)
+            model_step1, tokenizer_step1, backend_step1 = load_orsc_model(step1_model_name)
         else:
-            model_step1, tokenizer_step1 = model, tokenizer
+            model_step1, tokenizer_step1, backend_step1 = model, tokenizer, backend
 
         sp_text = f"⚡ Étape 1/3 : Identification des concepts ORSC pour le RAG ({step1_model_name})..."
 
@@ -238,21 +314,16 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
             for m in st.session_state.messages[-4:]:
                 decode_messages.append({"role": m["role"], "content": m["content"]})
 
-            prompt_decode_formatted = tokenizer_step1.apply_chat_template(
-                decode_messages, 
-                tokenize=False, 
-                add_generation_prompt=True,
-                enable_thinking=False
-            )
+            prompt_decode_formatted = format_chat_prompt(tokenizer_step1, decode_messages)
 
-            sampler_decode = make_sampler(temp=0.0)
-            raw_decoding = generate(
+            raw_decoding = generate_text(
                 model_step1,
                 tokenizer_step1,
-                prompt=prompt_decode_formatted,
+                backend_step1,
+                prompt_decode_formatted,
                 max_tokens=150,
-                sampler=sampler_decode,
-                verbose=False
+                temp=0.0,
+                top_p=1.0
             )
 
             # Extraction des mots-clés et axes par Regex
@@ -267,7 +338,7 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
                 keywords_rag = " ".join(clean_words[:8])
 
         with st.expander("💭 Voir les axes systémiques & mots-clés RAG (Étape 1)", expanded=True):
-            st.markdown(f"**Modèle utilisé pour l'indexation :** `{step1_model_name}`")
+            st.markdown(f"**Modèle utilisé pour l'indexation :** `{step1_model_name}` (`{backend_step1}`)")
             st.markdown(f"**Axes systémiques identifiés :**\n{diagnostic_orsc}")
             st.markdown(f"**Mots-clés envoyés à ChromaDB :** `{keywords_rag}`")
 
@@ -300,25 +371,19 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
             for msg in st.session_state.messages[-10:]:
                 chat_messages.append({"role": msg["role"], "content": msg["content"]})
 
-            prompt_formatted = tokenizer.apply_chat_template(
-                chat_messages, 
-                tokenize=False, 
-                add_generation_prompt=True,
-                enable_thinking=False
-            )
+            prompt_formatted = format_chat_prompt(tokenizer, chat_messages)
 
-            sampler_final = make_sampler(temp=temp_setting, top_p=0.90)
-
-            response = generate(
+            response = generate_text(
                 model,
                 tokenizer,
-                prompt=prompt_formatted,
+                backend,
+                prompt_formatted,
                 max_tokens=max_tokens_setting,
-                sampler=sampler_final,
-                verbose=False
+                temp=temp_setting,
+                top_p=0.90
             )
 
-            gc.collect()
+            clear_mlx_memory()
             st.markdown(response)
 
     st.session_state.messages.append({"role": "assistant", "content": response})
