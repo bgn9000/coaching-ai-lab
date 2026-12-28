@@ -27,8 +27,20 @@ st.set_page_config(
 )
 
 # ==========================================
-# 1. INITIALISATION DU MODÈLE MLX ET CHROMADB
+# 1. DÉCOUVERTE, MODÈLE MLX ET CHROMADB
 # ==========================================
+def discover_local_models(models_dir="./models"):
+    if not os.path.isdir(models_dir):
+        return []
+    discovered = []
+    for entry in os.listdir(models_dir):
+        if entry.startswith("."):
+            continue
+        full_path = os.path.join(models_dir, entry)
+        if os.path.isdir(full_path):
+            discovered.append(full_path)
+    return sorted(discovered, key=lambda p: p.lower())
+
 @st.cache_resource
 def load_orsc_model(model_path):
     model, tokenizer = load(model_path)
@@ -47,15 +59,21 @@ def init_vectorstore_cpu():
 # ==========================================
 st.sidebar.title("⚙️ Configuration")
 
+local_models = discover_local_models("./models")
+
 model_options = [
     "Sélectionner un modèle...",
-    "./models/qwen7b-orsc-v2-8bit",
-    "./models/Qwen3.5-27B-6bit",
-    "./models/Qwen3.5-35B-A3B-6bit",
+    *local_models,
     "Autre (saisie manuelle)"
 ]
 
-selected_option = st.sidebar.selectbox("Modèle MLX :", options=model_options, index=0)
+selected_option = st.sidebar.selectbox("Modèle MLX principal :", options=model_options, index=0)
+
+if not local_models:
+    st.sidebar.warning("Aucun modèle détecté dans `./models`.")
+
+if st.sidebar.button("🔄 Rafraîchir les modèles"):
+    st.rerun()
 
 if selected_option == "Autre (saisie manuelle)":
     selected_model_path = st.sidebar.text_input("Chemin du modèle ou ID Hugging Face :")
@@ -63,6 +81,24 @@ elif selected_option != "Sélectionner un modèle...":
     selected_model_path = selected_option
 else:
     selected_model_path = ""
+
+step1_options = [
+    "Même modèle que le principal",
+    *local_models,
+    "Autre (saisie manuelle)"
+]
+default_step1_model = "./models/qwen7b-orsc-v2-8bit"
+default_step1_index = step1_options.index(default_step1_model) if default_step1_model in step1_options else 0
+
+selected_step1_option = st.sidebar.selectbox(
+    "⚡ Modèle Étape 1 (Indexation RAG) :",
+    options=step1_options,
+    index=default_step1_index
+)
+
+step1_manual_path = ""
+if selected_step1_option == "Autre (saisie manuelle)":
+    step1_manual_path = st.sidebar.text_input("Chemin modèle Étape 1 ou ID Hugging Face :")
 
 temp_setting = st.sidebar.slider(
     "Température (Créativité) :",
@@ -78,11 +114,6 @@ max_tokens_setting = st.sidebar.slider(
     max_value=2048,
     value=1024,
     step=128
-)
-
-use_7b_for_step1 = st.sidebar.checkbox(
-    "⚡ Utiliser Qwen 7B ORSC pour l'Étape 1 (RAG)",
-    value=True
 )
 
 deep_search = st.sidebar.checkbox(
@@ -141,7 +172,7 @@ st.sidebar.caption(f"ChromaDB : **{vectorstore._collection.count()} chunks (CPU)
 # 3. CONSIGNES SYSTÈME (PROMPTS)
 # ==========================================
 
-# Prompt Étape 1 : Indexeur 7B
+# Prompt Étape 1 : Indexeur RAG
 DECODE_SYSTEM_PROMPT = (
     "Tu es un indexeur technique spécialisé exclusivement en coaching systémique ORSC.\n"
     "Ton UNIQUE mission est de traduire la situation en concepts théoriques ORSC pour interroger la base documentaire.\n\n"
@@ -188,9 +219,14 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
         # ----------------------------------------------------
         # ÉTAPE 1 : Extraction purement RAG (Bibliothécaire ORSC)
         # ----------------------------------------------------
-        step1_model_name = "./models/qwen7b-orsc-v2-8bit" if use_7b_for_step1 else selected_model_path
+        if selected_step1_option == "Même modèle que le principal":
+            step1_model_name = selected_model_path
+        elif selected_step1_option == "Autre (saisie manuelle)":
+            step1_model_name = step1_manual_path.strip() or selected_model_path
+        else:
+            step1_model_name = selected_step1_option
 
-        if use_7b_for_step1 and selected_model_path != step1_model_name:
+        if step1_model_name != selected_model_path:
             model_step1, tokenizer_step1 = load_orsc_model(step1_model_name)
         else:
             model_step1, tokenizer_step1 = model, tokenizer
@@ -286,4 +322,3 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
             st.markdown(response)
 
     st.session_state.messages.append({"role": "assistant", "content": response})
-

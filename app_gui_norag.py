@@ -24,8 +24,20 @@ st.set_page_config(
 )
 
 # ==========================================
-# 1. INITIALISATION DU MODÈLE MLX
+# 1. DÉCOUVERTE ET INITIALISATION DU MODÈLE MLX
 # ==========================================
+def discover_local_models(models_dir="./models"):
+    if not os.path.isdir(models_dir):
+        return []
+    discovered = []
+    for entry in os.listdir(models_dir):
+        if entry.startswith("."):
+            continue
+        full_path = os.path.join(models_dir, entry)
+        if os.path.isdir(full_path):
+            discovered.append(full_path)
+    return sorted(discovered, key=lambda p: p.lower())
+
 @st.cache_resource
 def load_local_model(model_path):
     model, tokenizer = load(model_path)
@@ -36,15 +48,21 @@ def load_local_model(model_path):
 # ==========================================
 st.sidebar.title("⚙️ Configuration")
 
+local_models = discover_local_models("./models")
+
 model_options = [
     "Sélectionner un modèle...",
-    "./models/qwen7b-orsc-v2-8bit",
-    "./models/Qwen3.5-27B-6bit",
-    "./models/Qwen3.5-35B-A3B-6bit",
+    *local_models,
     "Autre (saisie manuelle)"
 ]
 
 selected_option = st.sidebar.selectbox("Modèle MLX :", options=model_options, index=0)
+
+if not local_models:
+    st.sidebar.warning("Aucun modèle détecté dans `./models`.")
+
+if st.sidebar.button("🔄 Rafraîchir les modèles"):
+    st.rerun()
 
 if selected_option == "Autre (saisie manuelle)":
     selected_model_path = st.sidebar.text_input("Chemin du modèle ou ID Hugging Face :")
@@ -163,4 +181,3 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
         st.markdown(response)
 
     st.session_state.messages.append({"role": "assistant", "content": response})
-
