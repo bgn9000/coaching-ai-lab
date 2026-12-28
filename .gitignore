@@ -8,3 +8,4 @@ chroma_db/
 *.docx
 .DS_Store
 .env
+old/
