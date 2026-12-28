@@ -1,0 +1,10 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+models/
+chroma_db/
+*.pdf
+*.docx
+.DS_Store
+.env
