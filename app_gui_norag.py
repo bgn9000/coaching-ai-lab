@@ -3,6 +3,7 @@ import time
 import warnings
 import logging
 import gc
+from datetime import datetime
 import streamlit as st
 import mlx.core as mx
 from mlx_lm import load as mlx_lm_load, generate as mlx_lm_generate
@@ -45,6 +46,40 @@ def discover_local_models(models_dir="./models"):
         if os.path.isdir(full_path):
             discovered.append(full_path)
     return sorted(discovered, key=lambda p: p.lower())
+
+def get_model_name_from_path(path):
+    """Extrait le nom du dossier du chemin d'un modèle."""
+    if not path:
+        return "Inconnu"
+    return os.path.basename(path.rstrip("/\\")) or path
+
+def format_conversation_markdown(messages, title="Session Sparring"):
+    """Formate une liste de messages (user / assistant) en Markdown lisible."""
+    current_date = datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = [
+        f"# {title}",
+        f"\n*Session exportée le {current_date}*",
+        "",
+        "---"
+    ]
+    
+    for msg in messages:
+        role = msg["role"]
+        content = msg["content"]
+        
+        if role == "user":
+            lines.append(f"### 👤 Utilisateur")
+            lines.append(f"{content}")
+        elif role == "assistant":
+            lines.append(f"### 🤖 Sparring Partner")
+            lines.append(f"{content}")
+        lines.append("")
+    
+    lines.append("---")
+    lines.append(f"\n*Modèle utilisé : {get_model_name_from_path(selected_model_path)} (`{backend}`)*")
+    
+    return "\n".join(lines)
+
 
 def clear_mlx_memory():
     gc.collect()
@@ -209,12 +244,37 @@ if "messages" not in st.session_state:
 if "past_conversations" not in st.session_state:
     st.session_state.past_conversations = []
 
-if st.sidebar.button("🧹 Effacer la conversation"):
+st.sidebar.markdown("**Conversation en mémoire :**")
+col_clear, col_export = st.sidebar.columns(2)
+with col_clear:
+    if st.button("🧹 Effacer", use_container_width=True):
+        if st.session_state.messages:
+            st.session_state.past_conversations.append(list(st.session_state.messages))
+            st.session_state.past_conversations = st.session_state.past_conversations[-3:]
+        st.session_state.messages = []
+        st.rerun()
+with col_export:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    filename = f"sparring_session_{timestamp}.md"
     if st.session_state.messages:
-        st.session_state.past_conversations.append(list(st.session_state.messages))
-        st.session_state.past_conversations = st.session_state.past_conversations[-3:]
-    st.session_state.messages = []
-    st.rerun()
+        markdown_content = format_conversation_markdown(st.session_state.messages)
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data=markdown_content,
+            file_name=filename,
+            mime="text/markdown",
+            disabled=False,
+            use_container_width=True
+        )
+    else:
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data="",
+            file_name=filename,
+            mime="text/markdown",
+            disabled=True,
+            use_container_width=True
+        )
 
 if st.session_state.past_conversations:
     st.sidebar.markdown("---")
@@ -227,9 +287,20 @@ if st.session_state.past_conversations:
             for m in past_msgs:
                 icon = "👤" if m["role"] == "user" else "🤖"
                 st.markdown(f"**{icon} {m['role'].capitalize()} :** {m['content']}")
+            
+            past_timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+            past_filename = f"sparring_session_archived_{i}_{past_timestamp}.md"
+            past_markdown = format_conversation_markdown(past_msgs, f"Session Sparring Archivée {i}")
+            st.download_button(
+                label="💾 Exporter cette session",
+                data=past_markdown,
+                file_name=past_filename,
+                mime="text/markdown",
+                key=f"export_past_{i}"
+            )
 
 st.sidebar.markdown("---")
-st.sidebar.caption(f"Moteur : **{backend} ({selected_model_path})**")
+st.sidebar.caption(f"Moteur : **{get_model_name_from_path(selected_model_path)}** (`{backend}`)")
 st.sidebar.caption("Mode : **Direct / Sans RAG**")
 
 # ==========================================
@@ -249,7 +320,7 @@ RÈGLES :
 # 4. INTERFACE CHAT DIRECTE
 # ==========================================
 st.title("💭 Sparring Partner")
-st.caption(f"Modèle : **{selected_model_path}** (`{backend}`) | Mode : **Direct (Sans RAG)**")
+st.caption(f"Modèle : **{get_model_name_from_path(selected_model_path)}** (`{backend}`) | Mode : **Direct (Sans RAG)**")
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -283,6 +354,6 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
         st.markdown(response)
 
         t_total = time.perf_counter() - t_start
-        st.caption(f"⏱️o Généré en {t_total:.1f}".replace(".", ",") + " s")
+        st.caption(f"⏱️ Généré en {t_total:.1f}".replace(".", ",") + " s")
 
     st.session_state.messages.append({"role": "assistant", "content": response})

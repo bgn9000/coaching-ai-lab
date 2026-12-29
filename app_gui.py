@@ -4,6 +4,7 @@ import time
 import warnings
 import logging
 import gc
+from datetime import datetime
 import streamlit as st
 import mlx.core as mx
 from mlx_lm import load as mlx_lm_load, generate as mlx_lm_generate
@@ -37,6 +38,35 @@ st.set_page_config(
 # ==========================================
 # 1. DÉCOUVERTE, MÉMOIRE, MODÈLE MLX/VLM ET CHROMADB
 # ==========================================
+
+def format_conversation_markdown(messages, title="Session ORSC"):
+    """Formate une liste de messages (user / assistant) en Markdown lisible."""
+    current_date = datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = [
+        f"# {title}",
+        f"\n*Session exportée le {current_date}*",
+        "",
+        "---"
+    ]
+    
+    for msg in messages:
+        role = msg["role"]
+        content = msg["content"]
+        
+        if role == "user":
+            lines.append(f"### 👤 Coach")
+            lines.append(f"{content}")
+        elif role == "assistant":
+            lines.append(f"### 🤖 Compagnon ORSC")
+            lines.append(f"{content}")
+        lines.append("")
+    
+    lines.append("---")
+    lines.append(f"\n*Modèles utilisés : {get_model_name_from_path(selected_model_path)} et {step1_model_name}*")
+    
+    return "\n".join(lines)
+
+
 def discover_local_models(models_dir="./models"):
     if not os.path.isdir(models_dir):
         return []
@@ -306,12 +336,37 @@ if "messages" not in st.session_state:
 if "past_conversations" not in st.session_state:
     st.session_state.past_conversations = []
 
-if st.sidebar.button("🧹 Effacer la conversation"):
+st.sidebar.markdown("**Conversation en mémoire :**")
+col_clear, col_export = st.sidebar.columns(2)
+with col_clear:
+    if st.button("🧹 Effacer", use_container_width=True):
+        if st.session_state.messages:
+            st.session_state.past_conversations.append(list(st.session_state.messages))
+            st.session_state.past_conversations = st.session_state.past_conversations[-3:]
+        st.session_state.messages = []
+        st.rerun()
+with col_export:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    filename = f"orsc_session_{timestamp}.md"
     if st.session_state.messages:
-        st.session_state.past_conversations.append(list(st.session_state.messages))
-        st.session_state.past_conversations = st.session_state.past_conversations[-3:]
-    st.session_state.messages = []
-    st.rerun()
+        markdown_content = format_conversation_markdown(st.session_state.messages)
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data=markdown_content,
+            file_name=filename,
+            mime="text/markdown",
+            disabled=False,
+            use_container_width=True
+        )
+    else:
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data="",
+            file_name=filename,
+            mime="text/markdown",
+            disabled=True,
+            use_container_width=True
+        )
 
 if st.session_state.past_conversations:
     st.sidebar.markdown("---")
@@ -324,6 +379,17 @@ if st.session_state.past_conversations:
             for m in past_msgs:
                 icon = "👤" if m["role"] == "user" else "🤖"
                 st.markdown(f"**{icon} {m['role'].capitalize()} :** {m['content']}")
+            
+            past_timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+            past_filename = f"orsc_session_archived_{i}_{past_timestamp}.md"
+            past_markdown = format_conversation_markdown(past_msgs, f"Session ORSC Archivée {i}")
+            st.download_button(
+                label="💾 Exporter cette session",
+                data=past_markdown,
+                file_name=past_filename,
+                mime="text/markdown",
+                key=f"export_past_{i}"
+            )
 
 st.sidebar.markdown("---")
 st.sidebar.caption(f"Principal : **{get_model_name_from_path(selected_model_path)}** (`{backend}`)")
