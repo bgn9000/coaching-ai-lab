@@ -49,6 +49,10 @@ def discover_local_models(models_dir="./models"):
             discovered.append(full_path)
     return sorted(discovered, key=lambda p: p.lower())
 
+def get_model_name_from_path(path):
+    """Extrait le nom du dossier du chemin d'un modèle."""
+    return os.path.basename(path) if path else "Inconnu"
+
 def clear_mlx_memory():
     gc.collect()
     gc.collect()
@@ -136,6 +140,10 @@ def init_vectorstore_cpu():
 # ==========================================
 st.sidebar.title("⚙️ Configuration")
 
+# Nettoyage MLX différé (après que Streamlit ait libéré les anciennes références)
+if st.session_state.pop("pending_mlx_cleanup", False):
+    clear_mlx_memory()
+
 local_models = discover_local_models("./models")
 
 model_options = [
@@ -156,30 +164,24 @@ elif selected_option != "Sélectionner un modèle...":
 else:
     chosen_main_path = ""
 
-step1_options = [
-    "Même modèle que le principal",
-    *local_models,
-    "Autre (saisie manuelle)"
-]
-default_step1_model = "./models/qwen7b-orsc-v2-8bit"
-default_step1_index = step1_options.index(default_step1_model) if default_step1_model in step1_options else 0
+# Recherche du petit modèle Qwen dédié au RAG
+rag_model_path = "./models/qwen7b-orsc-v2-8bit"
+rag_model_exists = os.path.isdir(rag_model_path)
 
-selected_step1_option = st.sidebar.selectbox(
-    "⚡ Modèle Étape 1 (Indexation RAG) :",
-    options=step1_options,
-    index=default_step1_index
+# Checkbox pour activer le petit modèle Qwen pour l'Étape 1
+use_small_rag_model = st.sidebar.checkbox(
+    "Utiliser le petit modèle Qwen dédié pour le RAG (Étape 1)",
+    value=False
 )
 
-step1_manual_path = ""
-if selected_step1_option == "Autre (saisie manuelle)":
-    step1_manual_path = st.sidebar.text_input("Chemin modèle Étape 1 ou ID Hugging Face :").strip()
+if not rag_model_exists:
+    st.sidebar.warning("⚠️ Le petit modèle Qwen pour le RAG n'est pas présent dans `./models`. L'Étape 1 utilisera le modèle principal.")
 
-if selected_step1_option == "Même modèle que le principal":
-    chosen_step1_path = chosen_main_path
-elif selected_step1_option == "Autre (saisie manuelle)":
-    chosen_step1_path = step1_manual_path or chosen_main_path
+# Détermination du chemin du modèle Étape 1
+if use_small_rag_model and rag_model_exists:
+    chosen_step1_path = rag_model_path
 else:
-    chosen_step1_path = selected_step1_option
+    chosen_step1_path = chosen_main_path
 
 is_loaded = st.session_state.get("main_model_bundle") is not None
 already_loaded_same = (
@@ -225,6 +227,32 @@ if load_clicked and chosen_main_path:
             st.stop()
     st.rerun()
 
+# Gestion dynamique du petit modèle quand on change la checkbox
+if is_loaded and st.session_state.get("prev_use_small_rag_model") != use_small_rag_model:
+    main_path = st.session_state.get("loaded_main_path", chosen_main_path)
+    current_step1_path = st.session_state.get("loaded_step1_path", main_path)
+    small_model_was_loaded = current_step1_path != main_path
+    
+    if use_small_rag_model and rag_model_exists:
+        # Activer le petit modèle (si on l'avait pas déjà chargé)
+        if not small_model_was_loaded:
+            with st.spinner("Chargement du petit modèle Qwen pour le RAG..."):
+                try:
+                    st.session_state["step1_model_bundle"] = load_orsc_model_direct(rag_model_path)
+                    st.session_state["loaded_step1_path"] = rag_model_path
+                except Exception as e:
+                    st.error(f"❌ Erreur lors du chargement du petit modèle : {e}")
+                    st.stop()
+    elif not use_small_rag_model and small_model_was_loaded:
+        # Retirer complètement le bundle du petit modèle et marquer pour nettoyage MLX différé
+        st.session_state.pop("step1_model_bundle", None)
+        st.session_state["loaded_step1_path"] = main_path
+        st.session_state["pending_mlx_cleanup"] = True
+    st.session_state["prev_use_small_rag_model"] = use_small_rag_model
+    st.rerun()
+
+st.session_state["prev_use_small_rag_model"] = use_small_rag_model
+
 temp_setting = st.sidebar.slider(
     "Température (Créativité) :",
     min_value=0.0,
@@ -263,7 +291,8 @@ if not is_loaded:
 
 model, tokenizer, backend = st.session_state["main_model_bundle"]
 selected_model_path = st.session_state["loaded_main_path"]
-step1_model_name = st.session_state.get("loaded_step1_path", selected_model_path)
+step1_model_path = st.session_state.get("loaded_step1_path", selected_model_path)
+step1_model_name = get_model_name_from_path(step1_model_path)
 
 if st.session_state.get("step1_model_bundle") is not None:
     model_step1, tokenizer_step1, backend_step1 = st.session_state["step1_model_bundle"]
@@ -295,7 +324,7 @@ if st.session_state.past_conversations:
                 st.markdown(f"**{icon} {m['role'].capitalize()} :** {m['content']}")
 
 st.sidebar.markdown("---")
-st.sidebar.caption(f"Principal : **{selected_model_path}** (`{backend}`)")
+st.sidebar.caption(f"Principal : **{get_model_name_from_path(selected_model_path)}** (`{backend}`)")
 st.sidebar.caption(f"Indexation RAG : **{step1_model_name}** (`{backend_step1}`)")
 st.sidebar.caption(f"ChromaDB : **{vectorstore._collection.count()} chunks (CPU)** | {filter_status}")
 
@@ -336,7 +365,7 @@ FORMAT :
 # ==========================================
 st.title("🤝 Compagnon ORSC")
 st.caption(
-    f"Modèle principal : **{selected_model_path}** (`{backend}`) | "
+    f"Modèle principal : **{get_model_name_from_path(selected_model_path)}** (`{backend}`) | "
     f"Indexation RAG : **{step1_model_name}** (`{backend_step1}`) | "
     f"Mode RAG : **{filter_status}**"
 )
