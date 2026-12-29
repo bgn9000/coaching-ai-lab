@@ -51,7 +51,9 @@ def discover_local_models(models_dir="./models"):
 
 def get_model_name_from_path(path):
     """Extrait le nom du dossier du chemin d'un modèle."""
-    return os.path.basename(path) if path else "Inconnu"
+    if not path:
+        return "Inconnu"
+    return os.path.basename(path.rstrip("/\\")) or path
 
 def clear_mlx_memory():
     gc.collect()
@@ -232,9 +234,9 @@ if is_loaded and st.session_state.get("prev_use_small_rag_model") != use_small_r
     main_path = st.session_state.get("loaded_main_path", chosen_main_path)
     current_step1_path = st.session_state.get("loaded_step1_path", main_path)
     small_model_was_loaded = current_step1_path != main_path
-    
-    if use_small_rag_model and rag_model_exists:
-        # Activer le petit modèle (si on l'avait pas déjà chargé)
+
+    if use_small_rag_model and rag_model_exists and main_path != rag_model_path:
+        # Activer le petit modèle (si on ne l'avait pas déjà chargé)
         if not small_model_was_loaded:
             with st.spinner("Chargement du petit modèle Qwen pour le RAG..."):
                 try:
@@ -270,7 +272,7 @@ max_tokens_setting = st.sidebar.slider(
 )
 
 deep_search = st.sidebar.checkbox(
-    "📚 Recherche approfondie RAG (k=12)", 
+    "📚 Recherche approfondie RAG (k=12)",
     value=False
 )
 
@@ -317,7 +319,7 @@ if st.session_state.past_conversations:
     for i, past_msgs in enumerate(reversed(st.session_state.past_conversations), 1):
         first_user_msg = next((m["content"] for m in past_msgs if m["role"] == "user"), "Session")
         summary_title = (first_user_msg[:22] + "...") if len(first_user_msg) > 22 else first_user_msg
-        
+
         with st.sidebar.expander(f"Session {i} : {summary_title}"):
             for m in past_msgs:
                 icon = "👤" if m["role"] == "user" else "🤖"
@@ -441,11 +443,11 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
         with st.spinner("🧠 Étape 3/3 : Formulation de la réponse de sparring..."):
             chat_messages = [
                 {
-                    "role": "system", 
+                    "role": "system",
                     "content": f"{SYSTEM_PROMPT_STANDARD}\n\nCADRAGE PRÉALABLE :\n{diagnostic_orsc}\n\nEXTRAITS RAG DU CORPUS ORSC :\n{context_str}"
                 }
             ]
-            
+
             for msg in st.session_state.messages[-10:]:
                 chat_messages.append({"role": msg["role"], "content": msg["content"]})
 
