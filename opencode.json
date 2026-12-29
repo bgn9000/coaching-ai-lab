@@ -12,7 +12,10 @@
       "models": {
         "qwen4": {
           "modelID": "./models/Qwen4-35B-A3B-4bit",
-          "name": "Qwen4 35B-A3B (4-bit)"
+          "name": "Qwen4 35B-A3B (4-bit)",
+          "options": {
+            "reasoningEffort": "low"
+          }
         }
       }
     }
