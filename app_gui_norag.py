@@ -239,6 +239,44 @@ if not is_loaded:
 model, tokenizer, backend = st.session_state["active_model_bundle"]
 selected_model_path = st.session_state["loaded_model_path"]
 
+# Sélecteur de posture (après le check is_loaded)
+posture_map = {
+    "💭 Sparring Partner": "sparring",
+    "🧪 Assistant neutre (Tests)": "assistant"
+}
+posture_options = [
+    ("💭 Sparring Partner", "sparring"),
+    ("🧪 Assistant neutre (Tests)", "assistant")
+]
+posture_labels = [label for label, _ in posture_options]
+
+# Persistance de la posture dans session_state
+if "current_posture" not in st.session_state:
+    st.session_state["current_posture"] = "sparring"
+
+current_posture = st.session_state["current_posture"]
+
+# Index par défaut basé sur current_posture
+default_posture_idx = 0 if current_posture == "sparring" else 1
+
+selected_posture_label = st.sidebar.radio(
+    "Posture :",
+    options=posture_labels,
+    index=default_posture_idx,
+    key="posture_selector",
+    help="Choisissez le mode d'interaction : questionnement seul (Sparring) ou assistant direct (Tests)."
+)
+
+# Mise à jour de session_state et persistance
+st.session_state["current_posture"] = posture_map[selected_posture_label]
+current_posture = st.session_state["current_posture"]
+
+# Mise à jour des captions pour afficher le mode actif
+if current_posture == "sparring":
+    st.sidebar.caption("Mode : **💭 Sparring Partner**")
+else:
+    st.sidebar.caption("Mode : **🧪 Assistant neutre (Tests)**")
+
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "past_conversations" not in st.session_state:
@@ -254,27 +292,7 @@ with col_clear:
         st.session_state.messages = []
         st.rerun()
 with col_export:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-    filename = f"sparring_session_{timestamp}.md"
-    if st.session_state.messages:
-        markdown_content = format_conversation_markdown(st.session_state.messages)
-        st.download_button(
-            label="💾 Exporter (.md)",
-            data=markdown_content,
-            file_name=filename,
-            mime="text/markdown",
-            disabled=False,
-            use_container_width=True
-        )
-    else:
-        st.download_button(
-            label="💾 Exporter (.md)",
-            data="",
-            file_name=filename,
-            mime="text/markdown",
-            disabled=True,
-            use_container_width=True
-        )
+    export_placeholder = st.empty()
 
 if st.session_state.past_conversations:
     st.sidebar.markdown("---")
@@ -301,13 +319,14 @@ if st.session_state.past_conversations:
 
 st.sidebar.markdown("---")
 st.sidebar.caption(f"Moteur : **{get_model_name_from_path(selected_model_path)}** (`{backend}`)")
-st.sidebar.caption("Mode : **Direct / Sans RAG**")
+st.sidebar.caption("Direct / Sans RAG")
 
 # ==========================================
-# 3. CONSIGNE SYSTÈME (QUESTIONNEMENT SIMPLE)
+# 3. CONSIGNES SYSTÈME (PROMPTS)
 # ==========================================
 
-SYSTEM_PROMPT = """Tu es un sparring partner qui aide l'utilisateur à résoudre ses sujets uniquement par le questionnement.
+# Prompt Sparring Partner (questionnement uniquement)
+SYSTEM_PROMPT_SPARRING = """Tu es un sparring partner qui aide l'utilisateur à résoudre ses sujets uniquement par le questionnement.
 
 RÈGLES :
 1. Ne donne jamais de solution, de conseil ou de plan d'action.
@@ -316,11 +335,25 @@ RÈGLES :
 4. Échange d'égal à égal, avec curiosité et sobriété : pas de formules de politesse, pas de validation complaisante, pas de ton professoral, pas d'émojis.
 5. Réponds uniquement en français."""
 
+# Prompt Assistant neutre (Tests)
+SYSTEM_PROMPT_ASSISTANT = "Tu es un assistant IA précis, concis et direct. Réponds en français en respectant strictement les consignes de l'utilisateur."
+
+# Sélection du prompt en fonction de la posture
+if current_posture == "sparring":
+    SYSTEM_PROMPT = SYSTEM_PROMPT_SPARRING
+else:
+    SYSTEM_PROMPT = SYSTEM_PROMPT_ASSISTANT
+
 # ==========================================
 # 4. INTERFACE CHAT DIRECTE
 # ==========================================
-st.title("💭 Sparring Partner")
-st.caption(f"Modèle : **{get_model_name_from_path(selected_model_path)}** (`{backend}`) | Mode : **Direct (Sans RAG)**")
+if current_posture == "sparring":
+    st.title("💭 Sparring Partner")
+    mode_label = "💭 Sparring Partner"
+else:
+    st.title("🧪 Assistant neutre (Tests)")
+    mode_label = "🧪 Assistant neutre (Tests)"
+st.caption(f"Modèle : **{get_model_name_from_path(selected_model_path)}** (`{backend}`) | Mode : **{mode_label}** | Direct (Sans RAG)")
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -357,3 +390,27 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
         st.caption(f"⏱️ Généré en {t_total:.1f}".replace(".", ",") + " s")
 
     st.session_state.messages.append({"role": "assistant", "content": response})
+
+# Export Markdown à la fin du script, après le bloc chat_input
+with export_placeholder:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    filename = f"sparring_session_{timestamp}.md"
+    if st.session_state.messages:
+        markdown_content = format_conversation_markdown(st.session_state.messages)
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data=markdown_content,
+            file_name=filename,
+            mime="text/markdown",
+            disabled=False,
+            use_container_width=True
+        )
+    else:
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data="",
+            file_name=filename,
+            mime="text/markdown",
+            disabled=True,
+            use_container_width=True
+        )

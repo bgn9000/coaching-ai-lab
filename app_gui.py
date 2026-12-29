@@ -346,27 +346,7 @@ with col_clear:
         st.session_state.messages = []
         st.rerun()
 with col_export:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-    filename = f"orsc_session_{timestamp}.md"
-    if st.session_state.messages:
-        markdown_content = format_conversation_markdown(st.session_state.messages)
-        st.download_button(
-            label="💾 Exporter (.md)",
-            data=markdown_content,
-            file_name=filename,
-            mime="text/markdown",
-            disabled=False,
-            use_container_width=True
-        )
-    else:
-        st.download_button(
-            label="💾 Exporter (.md)",
-            data="",
-            file_name=filename,
-            mime="text/markdown",
-            disabled=True,
-            use_container_width=True
-        )
+    export_placeholder = st.empty()
 
 if st.session_state.past_conversations:
     st.sidebar.markdown("---")
@@ -536,3 +516,27 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
             st.caption(f"⏱️ Généré en {t_total:.1f}".replace(".", ",") + " s")
 
     st.session_state.messages.append({"role": "assistant", "content": response})
+
+# Export Markdown à la fin du script, après le bloc chat_input
+with export_placeholder:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    filename = f"orsc_session_{timestamp}.md"
+    if st.session_state.messages:
+        markdown_content = format_conversation_markdown(st.session_state.messages)
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data=markdown_content,
+            file_name=filename,
+            mime="text/markdown",
+            disabled=False,
+            use_container_width=True
+        )
+    else:
+        st.download_button(
+            label="💾 Exporter (.md)",
+            data="",
+            file_name=filename,
+            mime="text/markdown",
+            disabled=True,
+            use_container_width=True
+        )
