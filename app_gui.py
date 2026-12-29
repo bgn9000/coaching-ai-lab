@@ -294,7 +294,8 @@ if st.session_state.past_conversations:
                 st.markdown(f"**{icon} {m['role'].capitalize()} :** {m['content']}")
 
 st.sidebar.markdown("---")
-st.sidebar.caption(f"Moteur : **{backend} ({selected_model_path})**")
+st.sidebar.caption(f"Principal : **{selected_model_path}** (`{backend}`)")
+st.sidebar.caption(f"Indexation RAG : **{step1_model_name}** (`{backend_step1}`)")
 st.sidebar.caption(f"ChromaDB : **{vectorstore._collection.count()} chunks (CPU)** | {filter_status}")
 
 # ==========================================
@@ -333,7 +334,11 @@ FORMAT :
 # 4. INTERFACE CHAT ET FLUX DÉCOMPOSÉ
 # ==========================================
 st.title("🤝 Compagnon ORSC")
-st.caption(f"Modèle : **{selected_model_path}** (`{backend}`) | Mode RAG : **{filter_status}**")
+st.caption(
+    f"Modèle principal : **{selected_model_path}** (`{backend}`) | "
+    f"Indexation RAG : **{step1_model_name}** (`{backend_step1}`) | "
+    f"Mode RAG : **{filter_status}**"
+)
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
