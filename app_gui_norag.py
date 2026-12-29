@@ -47,13 +47,27 @@ def discover_local_models(models_dir="./models"):
 
 def clear_mlx_memory():
     gc.collect()
+    gc.collect()
     if hasattr(mx, "clear_cache"):
         mx.clear_cache()
     elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
         mx.metal.clear_cache()
 
-@st.cache_resource(max_entries=1)
-def load_local_model(model_path):
+def get_mlx_memory_gb():
+    if hasattr(mx, "get_active_memory"):
+        return mx.get_active_memory() / (1024 ** 3)
+    if hasattr(mx, "metal") and hasattr(mx.metal, "get_active_memory"):
+        return mx.metal.get_active_memory() / (1024 ** 3)
+    return 0.0
+
+def unload_active_model():
+    for key in ("active_model_bundle", "loaded_model_path"):
+        if key in st.session_state:
+            st.session_state[key] = None
+            del st.session_state[key]
+    clear_mlx_memory()
+
+def load_local_model_direct(model_path):
     try:
         model, tokenizer = mlx_lm_load(model_path)
         return model, tokenizer, "mlx-lm"
@@ -123,15 +137,46 @@ selected_option = st.sidebar.selectbox("Modèle MLX :", options=model_options, i
 if not local_models:
     st.sidebar.warning("Aucun modèle détecté dans `./models`.")
 
-if st.sidebar.button("🔄 Rafraîchir les modèles"):
+if selected_option == "Autre (saisie manuelle)":
+    chosen_model_path = st.sidebar.text_input("Chemin du modèle ou ID Hugging Face :").strip()
+elif selected_option != "Sélectionner un modèle...":
+    chosen_model_path = selected_option
+else:
+    chosen_model_path = ""
+
+is_loaded = st.session_state.get("active_model_bundle") is not None
+already_loaded_same = is_loaded and (st.session_state.get("loaded_model_path") == chosen_model_path)
+
+col_load, col_unload = st.sidebar.columns(2)
+with col_load:
+    load_clicked = st.button(
+        "🚀 Charger",
+        use_container_width=True,
+        disabled=(not chosen_model_path) or already_loaded_same
+    )
+with col_unload:
+    unload_clicked = st.button(
+        "🗑️ Décharger",
+        use_container_width=True,
+        disabled=not is_loaded
+    )
+
+if unload_clicked:
+    unload_active_model()
     st.rerun()
 
-if selected_option == "Autre (saisie manuelle)":
-    selected_model_path = st.sidebar.text_input("Chemin du modèle ou ID Hugging Face :")
-elif selected_option != "Sélectionner un modèle...":
-    selected_model_path = selected_option
-else:
-    selected_model_path = ""
+if load_clicked and chosen_model_path:
+    # Décharge impérativement l'ancien modèle AVANT de charger le nouveau
+    unload_active_model()
+    with st.spinner(f"Chargement de {chosen_model_path}..."):
+        try:
+            st.session_state["active_model_bundle"] = load_local_model_direct(chosen_model_path)
+            st.session_state["loaded_model_path"] = chosen_model_path
+        except Exception as e:
+            unload_active_model()
+            st.error(f"❌ Erreur lors du chargement du modèle : {e}")
+            st.stop()
+    st.rerun()
 
 temp_setting = st.sidebar.slider(
     "Température (Créativité) :",
@@ -149,28 +194,14 @@ max_tokens_setting = st.sidebar.slider(
     step=128
 )
 
-if not selected_model_path:
-    if st.session_state.get("loaded_model_path"):
-        load_local_model.clear()
-        clear_mlx_memory()
-        st.session_state.loaded_model_path = ""
-    st.info("👈 Veuillez sélectionner ou saisir un modèle dans la barre latérale pour commencer.")
+st.sidebar.caption(f"Mémoire MLX active : **{get_mlx_memory_gb():.2f} Go**")
+
+if not is_loaded:
+    st.info("👈 Choisissez un modèle dans la barre latérale puis cliquez sur **🚀 Charger**.")
     st.stop()
 
-# Libération explicite de la RAM/VRAM lors d'un changement de modèle
-if st.session_state.get("loaded_model_path") != selected_model_path:
-    load_local_model.clear()
-    clear_mlx_memory()
-    st.session_state.loaded_model_path = selected_model_path
-
-try:
-    model, tokenizer, backend = load_local_model(selected_model_path)
-except Exception as e:
-    load_local_model.clear()
-    clear_mlx_memory()
-    st.session_state.loaded_model_path = ""
-    st.error(f"❌ Erreur lors du chargement du modèle : {e}")
-    st.stop()
+model, tokenizer, backend = st.session_state["active_model_bundle"]
+selected_model_path = st.session_state["loaded_model_path"]
 
 if "messages" not in st.session_state:
     st.session_state.messages = []

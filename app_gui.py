@@ -50,13 +50,27 @@ def discover_local_models(models_dir="./models"):
 
 def clear_mlx_memory():
     gc.collect()
+    gc.collect()
     if hasattr(mx, "clear_cache"):
         mx.clear_cache()
     elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
         mx.metal.clear_cache()
 
-@st.cache_resource(max_entries=2)
-def load_orsc_model(model_path):
+def get_mlx_memory_gb():
+    if hasattr(mx, "get_active_memory"):
+        return mx.get_active_memory() / (1024 ** 3)
+    if hasattr(mx, "metal") and hasattr(mx.metal, "get_active_memory"):
+        return mx.metal.get_active_memory() / (1024 ** 3)
+    return 0.0
+
+def unload_all_models():
+    for key in ("main_model_bundle", "step1_model_bundle", "loaded_main_path", "loaded_step1_path"):
+        if key in st.session_state:
+            st.session_state[key] = None
+            del st.session_state[key]
+    clear_mlx_memory()
+
+def load_orsc_model_direct(model_path):
     try:
         model, tokenizer = mlx_lm_load(model_path)
         return model, tokenizer, "mlx-lm"
@@ -134,15 +148,12 @@ selected_option = st.sidebar.selectbox("Modèle MLX principal :", options=model_
 if not local_models:
     st.sidebar.warning("Aucun modèle détecté dans `./models`.")
 
-if st.sidebar.button("🔄 Rafraîchir les modèles"):
-    st.rerun()
-
 if selected_option == "Autre (saisie manuelle)":
-    selected_model_path = st.sidebar.text_input("Chemin du modèle ou ID Hugging Face :")
+    chosen_main_path = st.sidebar.text_input("Chemin du modèle ou ID Hugging Face :").strip()
 elif selected_option != "Sélectionner un modèle...":
-    selected_model_path = selected_option
+    chosen_main_path = selected_option
 else:
-    selected_model_path = ""
+    chosen_main_path = ""
 
 step1_options = [
     "Même modèle que le principal",
@@ -160,14 +171,58 @@ selected_step1_option = st.sidebar.selectbox(
 
 step1_manual_path = ""
 if selected_step1_option == "Autre (saisie manuelle)":
-    step1_manual_path = st.sidebar.text_input("Chemin modèle Étape 1 ou ID Hugging Face :")
+    step1_manual_path = st.sidebar.text_input("Chemin modèle Étape 1 ou ID Hugging Face :").strip()
 
 if selected_step1_option == "Même modèle que le principal":
-    step1_model_name = selected_model_path
+    chosen_step1_path = chosen_main_path
 elif selected_step1_option == "Autre (saisie manuelle)":
-    step1_model_name = step1_manual_path.strip() or selected_model_path
+    chosen_step1_path = step1_manual_path or chosen_main_path
 else:
-    step1_model_name = selected_step1_option
+    chosen_step1_path = selected_step1_option
+
+is_loaded = st.session_state.get("main_model_bundle") is not None
+already_loaded_same = (
+    is_loaded
+    and (st.session_state.get("loaded_main_path") == chosen_main_path)
+    and (st.session_state.get("loaded_step1_path") == chosen_step1_path)
+)
+
+col_load, col_unload = st.sidebar.columns(2)
+with col_load:
+    load_clicked = st.button(
+        "🚀 Charger",
+        use_container_width=True,
+        disabled=(not chosen_main_path) or already_loaded_same
+    )
+with col_unload:
+    unload_clicked = st.button(
+        "🗑️ Décharger",
+        use_container_width=True,
+        disabled=not is_loaded
+    )
+
+if unload_clicked:
+    unload_all_models()
+    st.rerun()
+
+if load_clicked and chosen_main_path:
+    # Décharge impérativement les anciens modèles AVANT de charger les nouveaux
+    unload_all_models()
+    with st.spinner(f"Chargement de {chosen_main_path}..."):
+        try:
+            st.session_state["main_model_bundle"] = load_orsc_model_direct(chosen_main_path)
+            st.session_state["loaded_main_path"] = chosen_main_path
+            if chosen_step1_path and chosen_step1_path != chosen_main_path:
+                st.session_state["step1_model_bundle"] = load_orsc_model_direct(chosen_step1_path)
+                st.session_state["loaded_step1_path"] = chosen_step1_path
+            else:
+                st.session_state["step1_model_bundle"] = None
+                st.session_state["loaded_step1_path"] = chosen_main_path
+        except Exception as e:
+            unload_all_models()
+            st.error(f"❌ Erreur lors du chargement du modèle : {e}")
+            st.stop()
+    st.rerun()
 
 temp_setting = st.sidebar.slider(
     "Température (Créativité) :",
@@ -193,35 +248,26 @@ deep_search = st.sidebar.checkbox(
 k_value = 12 if deep_search else 8
 filter_status = "Corpus complet (k=12)" if deep_search else "DOJO + Livre (k=8)"
 
+st.sidebar.caption(f"Mémoire MLX active : **{get_mlx_memory_gb():.2f} Go**")
+
 try:
     vectorstore = init_vectorstore_cpu()
 except Exception as e:
     st.error(f"❌ Erreur lors de l'initialisation de ChromaDB : {e}")
     st.stop()
 
-if not selected_model_path:
-    if st.session_state.get("loaded_models"):
-        load_orsc_model.clear()
-        clear_mlx_memory()
-        st.session_state.loaded_models = None
-    st.info("👈 Veuillez sélectionner ou saisir un modèle dans la barre latérale pour commencer.")
+if not is_loaded:
+    st.info("👈 Choisissez vos modèles dans la barre latérale puis cliquez sur **🚀 Charger**.")
     st.stop()
 
-# Libération explicite de la RAM/VRAM dès qu'un modèle change
-current_model_pair = (selected_model_path, step1_model_name)
-if st.session_state.get("loaded_models") != current_model_pair:
-    load_orsc_model.clear()
-    clear_mlx_memory()
-    st.session_state.loaded_models = current_model_pair
+model, tokenizer, backend = st.session_state["main_model_bundle"]
+selected_model_path = st.session_state["loaded_main_path"]
+step1_model_name = st.session_state.get("loaded_step1_path", selected_model_path)
 
-try:
-    model, tokenizer, backend = load_orsc_model(selected_model_path)
-except Exception as e:
-    load_orsc_model.clear()
-    clear_mlx_memory()
-    st.session_state.loaded_models = None
-    st.error(f"❌ Erreur lors du chargement du modèle : {e}")
-    st.stop()
+if st.session_state.get("step1_model_bundle") is not None:
+    model_step1, tokenizer_step1, backend_step1 = st.session_state["step1_model_bundle"]
+else:
+    model_step1, tokenizer_step1, backend_step1 = model, tokenizer, backend
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -302,11 +348,6 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
         # ----------------------------------------------------
         # ÉTAPE 1 : Extraction purement RAG (Bibliothécaire ORSC)
         # ----------------------------------------------------
-        if step1_model_name != selected_model_path:
-            model_step1, tokenizer_step1, backend_step1 = load_orsc_model(step1_model_name)
-        else:
-            model_step1, tokenizer_step1, backend_step1 = model, tokenizer, backend
-
         sp_text = f"⚡ Étape 1/3 : Identification des concepts ORSC pour le RAG ({step1_model_name})..."
 
         with st.spinner(sp_text):
