@@ -10,7 +10,13 @@
 | **Vitesse** *(10 = très rapide)* | 8,5 | 6 | **9** |
 | **Économie mémoire** *(10 = léger)* | 5,5 | **8** | 5 |
 | **Empreinte RAM estimée** | ~28–30 Go | ~16–18 Go | ~32–36 Go |
+| **Température recommandée** | `0,6 – 0,7` | `0,5 – 0,6` | `0,6` |
+| **Longueur max (tokens)** | `1024` | `768 – 1024` | `1024` |
 | **Note globale (/10)** | **7,5** | **7,5** | **8,5** |
+
+- Température : en 6-bit, Qwen3.5 encaisse très bien 0,7 pour un ton plus nuancé. En 4-bit, rester autour de 0,5 – 0,6 évite les petites coquilles de français et garde le modèle bien ancré dans les extraits RAG.
+
+- Longueur max (tokens) : ton prompt ORSC vise 2 paragraphes courts + 1 question (~250 à 400 tokens réels), donc 1024 laisse une marge confortable sans jamais couper une réponse. Sur le 27B dense (plus lent), brider à 768 évite qu'il ne s'étale inutilement. (En mode app_gui_norag.py pour des échanges plus longs ou de l'analyse, tu peux monter à 1536 – 2048.)
 
 ## Rappel des commandes
 
