@@ -18,6 +18,26 @@
 
 - Longueur max (tokens) : ton prompt ORSC vise 2 paragraphes courts + 1 question (~250 à 400 tokens réels), donc 1024 laisse une marge confortable sans jamais couper une réponse. Sur le 27B dense (plus lent), brider à 768 évite qu'il ne s'étale inutilement. (En mode app_gui_norag.py pour des échanges plus longs ou de l'analyse, tu peux monter à 1536 – 2048.)
 
+## 📊 Benchmark des modèles locaux (MLX)
+
+Évaluation réalisée sur **MacBook Pro M4 Pro (24 Go)** via `app_gui_norag.py` en mode **Assistant neutre** (sans RAG, température `0,6`, `enable_thinking=False`), sur 5 tests standardisés : logique, respect strict de contraintes négatives, extraction structurée en tableau Markdown, débogage Python et rédaction professionnelle en français.
+
+*Notes sur 10 (précision, respect des consignes et qualité du français) :*
+
+| Modèle | Architecture | Logique | Contraintes | Extraction | Code Python | Rédaction | **Moyenne** |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Qwen3.5-27B-6bit`** | Dense 27B (6-bit) | 10 | 10 | 10 | 10 | 9 | **9,8** |
+| **`Qwen3.8-27B-4bit`** | Dense 27B (4-bit) | 10 | 8,5 | 10 | 10 | 8,5 | **9,4** |
+| **`Qwen4-35B-A3B-4bit`** | MoE 3B actifs (4-bit) | 9 | 5 | 10 | 10 | 9,5 | **8,7** |
+| **`Qwen3.5-35B-A3B-6bit`** | MoE 3B actifs (6-bit) | 9 | 4 | 9,5 | 10 | 7,5 | **8,0** |
+
+### Enseignements clés
+
+* **Modèles denses (`27B`) vs MoE (`35B-A3B`) :** les architectures denses respectent nettement mieux les contraintes strictes et négatives (ex. mots interdits), alors que les modèles MoE (3B paramètres actifs par token) se font piéger malgré leur vitesse.
+* **Meilleure précision globale :** `Qwen3.5-27B-6bit` (9,8/10) domine l'ensemble des tests, suivi de près par `Qwen3.8-27B-4bit` (9,4/10) qui reste plus léger en mémoire.
+* **Meilleur compromis rapidité / qualité :** `Qwen4-35B-A3B-4bit` (8,7/10) se démarque côté MoE grâce à un français très naturel et un sans-faute en extraction et en code Python.
+* **Cas du 8-bit (`Qwen3.8-27B-8bit`) :** écarté du tableau complet car trop lent sur 24 Go de RAM unifiée, bien qu'il ait montré un bon sens critique en logique.
+
 ## Rappel des commandes
 
 ### Activer l'environnement Python
