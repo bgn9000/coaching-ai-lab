@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "mlx-local/qwen4",
+  "model": "mlx-local/qwen35",
   "providers": {
     "mlx-local": {
       "name": "MLX Local",
@@ -10,12 +10,9 @@
         "apiKey": "not-needed"
       },
       "models": {
-        "qwen4": {
-          "modelID": "./models/Qwen4-35B-A3B-4bit",
-          "name": "Qwen4 35B-A3B (4-bit)",
-          "options": {
-            "reasoningEffort": "low"
-          }
+        "qwen35": {
+          "modelID": "./models/Qwen3.5-35B-A3B-6bit",
+          "name": "Qwen3.5 35B-A3B (6-bit)"
         }
       }
     }

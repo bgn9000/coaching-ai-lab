@@ -1,6 +1,8 @@
 #! /bin/bash
 source .venv/bin/activate
 mlx-openai-server launch \
-  --model-type multimodal \
-  --model-path ./models/Qwen4-35B-A3B-4bit \
+  --model-type lm \
+  --model-path ./models/Qwen3.5-35B-A3B-6bit \
+  --tool-call-parser qwen3_coder \
+  --reasoning-parser qwen3_5 \
   --port 8000
