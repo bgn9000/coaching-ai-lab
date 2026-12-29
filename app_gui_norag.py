@@ -1,4 +1,5 @@
 import os
+import time
 import warnings
 import logging
 import gc
@@ -260,6 +261,7 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
         st.markdown(user_input)
 
     with st.chat_message("assistant"):
+        t_start = time.perf_counter()
         chat_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         for msg in st.session_state.messages[-12:]:
             chat_messages.append({"role": msg["role"], "content": msg["content"]})
@@ -279,5 +281,8 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
             clear_mlx_memory()
 
         st.markdown(response)
+
+        t_total = time.perf_counter() - t_start
+        st.caption(f"⏱️o Généré en {t_total:.1f}".replace(".", ",") + " s")
 
     st.session_state.messages.append({"role": "assistant", "content": response})

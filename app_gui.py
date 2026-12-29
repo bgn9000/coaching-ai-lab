@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import warnings
 import logging
 import gc
@@ -350,6 +351,8 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
         st.markdown(user_input)
 
     with st.chat_message("assistant"):
+        t_start = time.perf_counter()
+
         # ----------------------------------------------------
         # ÉTAPE 1 : Extraction purement RAG (Bibliothécaire ORSC)
         # ----------------------------------------------------
@@ -431,5 +434,8 @@ if user_input := st.chat_input("Exposez un cas, une situation complexe ou posez 
 
             clear_mlx_memory()
             st.markdown(response)
+
+            t_total = time.perf_counter() - t_start
+            st.caption(f"⏱️ Généré en {t_total:.1f}".replace(".", ",") + " s")
 
     st.session_state.messages.append({"role": "assistant", "content": response})
