@@ -210,7 +210,7 @@ if load_clicked and chosen_model_path:
             st.session_state["loaded_model_path"] = chosen_model_path
         except Exception as e:
             unload_active_model()
-            st.error(f"❌ Erreur lors du chargement du modèle : {e}")
+            st.sidebar.error(f"❌ Erreur lors du chargement du modèle : {e}")
             st.stop()
     st.rerun()
 
@@ -277,20 +277,127 @@ if current_posture == "sparring":
 else:
     st.sidebar.caption("Mode : **🧪 Assistant neutre (Tests)**")
 
+# ==========================================
+# 5. UPLOAD DE DOCUMENT (uniquement en mode Assistant neutre)
+# ==========================================
+# Initialisation de la clé de reset pour le widget uploader
+if "doc_uploader_key" not in st.session_state:
+    st.session_state["doc_uploader_key"] = 0
+
+# Initialisation du document chargé
+if "uploaded_document" not in st.session_state:
+    st.session_state["uploaded_document"] = None
+
+# Gestion du reset de la clé dans les cas suivants :
+# - Clic sur 🗑️ Supprimer le document
+# - Clic sur 🧹 Effacer
+# - Passage en mode Sparring
+if "previous_posture" not in st.session_state:
+    st.session_state["previous_posture"] = current_posture
+
+if st.session_state["previous_posture"] == "assistant" and current_posture == "sparring":
+    # Passage en mode Sparring : reset de la clé et suppression du document
+    st.session_state["doc_uploader_key"] += 1
+    st.session_state["uploaded_document"] = None
+
+st.session_state["previous_posture"] = current_posture
+
+# Widget d'upload visible uniquement en mode Assistant neutre
+if current_posture == "assistant":
+    st.sidebar.markdown("---")
+    st.sidebar.subheader("📄 Document")
+    
+    # Vérifier si un fichier a été uploadé (via file_id pour éviter les reruns)
+    uploaded_file = st.sidebar.file_uploader(
+        "Choisir un fichier",
+        type=["txt", "md", "docx"],
+        key=f"doc_uploader_{st.session_state['doc_uploader_key']}",
+        label_visibility="collapsed"
+    )
+    
+    # Gestion de l'upload : ne traiter le fichier qu'une seule fois
+    if uploaded_file is not None:
+        file_id = uploaded_file.file_id
+        
+        # Vérifier si c'est un nouveau fichier (différent du précédent)
+        if "last_uploaded_file_id" not in st.session_state or st.session_state["last_uploaded_file_id"] != file_id:
+            # Vérification de la taille (500 Ko max)
+            if uploaded_file.size > 500 * 1024:
+                st.sidebar.warning(f"❌ Le fichier `{uploaded_file.name}` dépasse 500 Ko ({uploaded_file.size / 1024:.1f} Ko). Il ne peut pas être chargé.")
+                st.session_state["uploaded_document"] = None
+            else:
+                # Extraction du contenu selon le format
+                try:
+                    if uploaded_file.name.endswith(".txt") or uploaded_file.name.endswith(".md"):
+                        # Décodage UTF-8 pour .txt et .md
+                        content = uploaded_file.getvalue().decode("utf-8", errors="replace")
+                    elif uploaded_file.name.endswith(".docx"):
+                        # Extraction avec python-docx
+                        try:
+                            import docx
+                        except ImportError:
+                            st.sidebar.error("❌ Le paquet `python-docx` n'est pas installé. Installez-le avec : `pip install python-docx`")
+                            st.session_state["uploaded_document"] = None
+                            st.rerun()
+                        
+                        doc = docx.Document(uploaded_file)
+                        content = "\n".join([para.text for para in doc.paragraphs])
+                    
+                    # Vérification de la longueur (50 000 caractères max)
+                    if len(content) > 50000:
+                        st.sidebar.warning(f"❌ Le fichier `{uploaded_file.name}` contient {len(content)} caractères (max 50 000). Il ne peut pas être chargé.")
+                        st.session_state["uploaded_document"] = None
+                    else:
+                        # Document chargé avec succès
+                        st.session_state["uploaded_document"] = {
+                            "name": uploaded_file.name,
+                            "content": content,
+                            "char_count": len(content)
+                        }
+                        st.session_state["last_uploaded_file_id"] = file_id
+                        st.sidebar.success(f"✅ `{uploaded_file.name}` chargé ({len(content)} caractères)")
+                
+                except Exception as e:
+                    st.sidebar.error(f"❌ Erreur lors de la lecture du fichier : {e}")
+                    st.session_state["uploaded_document"] = None
+    
+    # Affichage du document chargé et bouton de suppression
+    if st.session_state["uploaded_document"] is not None:
+        doc_info = st.session_state["uploaded_document"]
+        st.sidebar.markdown(f"**📎 {doc_info['name']}**")
+        st.sidebar.caption(f"{doc_info['char_count']} caractères")
+        
+        if st.sidebar.button("🗑️ Supprimer", key="delete_doc_button", use_container_width=True):
+            st.session_state["doc_uploader_key"] += 1
+            st.session_state["uploaded_document"] = None
+            st.session_state.pop("last_uploaded_file_id", None)
+            st.rerun()
+
+# Reset de la clé lors du clic sur 🧹 Effacer
+if "clear_clicked" not in st.session_state:
+    st.session_state["clear_clicked"] = False
+
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "past_conversations" not in st.session_state:
     st.session_state.past_conversations = []
 
 st.sidebar.markdown("**Conversation en mémoire :**")
+
+# Bouton 🧹 Effacer avec reset de la clé doc_uploader_key
 col_clear, col_export = st.sidebar.columns(2)
 with col_clear:
-    if st.button("🧹 Effacer", use_container_width=True):
+    if st.button("🧹 Effacer", use_container_width=True, key="clear_chat_btn"):
         if st.session_state.messages:
             st.session_state.past_conversations.append(list(st.session_state.messages))
             st.session_state.past_conversations = st.session_state.past_conversations[-3:]
         st.session_state.messages = []
+        # Reset de la clé pour vider le widget uploader
+        st.session_state["doc_uploader_key"] += 1
+        st.session_state["uploaded_document"] = None
+        st.session_state.pop("last_uploaded_file_id", None)
         st.rerun()
+
 with col_export:
     export_placeholder = st.empty()
 
@@ -366,7 +473,14 @@ if user_input := st.chat_input("Exposez un sujet ou une question..."):
 
     with st.chat_message("assistant"):
         t_start = time.perf_counter()
-        chat_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        
+        # Construction du system_context avec injection du document en mode Assistant neutre
+        system_content = SYSTEM_PROMPT
+        if current_posture == "assistant" and st.session_state.get("uploaded_document") is not None:
+            doc_content = st.session_state["uploaded_document"]["content"]
+            system_content = f"{SYSTEM_PROMPT}\n\n---\n\nCONTEXTE DU DOCUMENT ({st.session_state['uploaded_document']['name']}):\n\n{doc_content}"
+        
+        chat_messages = [{"role": "system", "content": system_content}]
         for msg in st.session_state.messages[-12:]:
             chat_messages.append({"role": msg["role"], "content": msg["content"]})
 
