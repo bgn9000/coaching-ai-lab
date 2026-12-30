@@ -93,6 +93,6 @@ git difftool -d   # Inspecter les changements de l'agent dans Meld
 ```
 
 ### Fichiers de configuration OpenCode
-* **`OPENCODE.sh`** : lance `mlx-openai-server` sur le port `8000` avec `Qwen3.5-35B-A3B-6bit` (`--tool-call-parser qwen3_coder`, `--reasoning-parser qwen3_5`).
+* **`OPENCODE.sh`** : lance `mlx-openai-server` sur le port `8000` avec `Qwen3.5-27B-6bit` (`--tool-call-parser qwen3_coder`, `--reasoning-parser qwen3_5`).
 * **`opencode.json`** : connecte OpenCode au serveur local (`http://127.0.0.1:8000/v1`).
 * **`AGENTS.md`** : règles suivies par l'agent (réponses en français, utilisation de `.venv/bin/python`, interdiction de toucher `./models` et `./chroma_db`, vérification `py_compile`).
