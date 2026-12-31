@@ -1,7 +1,5 @@
 ## Comparatif des modèles locaux (MLX)
 
-## Comparatif des modèles locaux (MLX)
-
 | Critère | `Qwen3.5-35B-A3B` (6-bit) | `Qwen3.8-27B` (4-bit) | `Qwen3.8-27B-GPTQ` (4-bit) | `Qwen4-35B-A3B` (4-bit) |
 | :--- | :---: | :---: | :---: | :---: |
 | **Conversation simple** | 8,5 | 8 | 8,5 | **9** |
