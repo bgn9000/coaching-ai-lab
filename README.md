@@ -41,6 +41,10 @@
 * **Limite de `Qwen3.5-27B-6bit` en code :** malgré son excellente rigueur générale, il rate 2 des 4 bugs subtils (`entries = []` partagé et `>=`) sur un exercice multi-contraintes, passant derrière `Qwen3.8-27B-4bit` (8,5/10) et `Qwen4-35B-A3B-4bit` (10/10) sur ce critère.
 * **Cas de `OptiQ-4bit` :** éliminé (6,7/10), avec des décrochages sévères en logique (4/10) et en débogage sur fichier joint (2/10).
 
+En résumé, on a sous les yeux le compromis exact des LLM modernes :
+- MoE récent (Qwen4-35B-A3B) = ultra-rapide et redoutable sur les domaines très structurés et massivement entraînés (code, extraction, rédaction fluide).
+- Dense (Qwen3.5-27B-6bit) = plus lent, mais beaucoup plus fiable dès que la consigne est inhabituelle, négative ou demande un contrôle global strict.
+
 ## Rappel des commandes
 
 ### Activer l'environnement Python
