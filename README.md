@@ -22,25 +22,26 @@
 
 ## 📊 Benchmark des modèles locaux (MLX)
 
-Évaluation réalisée sur **MacBook Pro M5 Pro (64 Go)** via `app_gui_norag.py` en mode **Assistant neutre** (sans RAG, température `0,6`, `enable_thinking=False`), sur 5 tests standardisés : logique, respect strict de contraintes négatives, extraction structurée en tableau Markdown, débogage Python et rédaction professionnelle en français.
+Évaluation réalisée sur **MacBook Pro M5 Pro (64 Go)** via `app_gui_norag.py` en mode **Assistant neutre** (sans RAG, température `0,6`, `enable_thinking=False`), sur 5 tests standardisés : logique, respect strict de contraintes négatives, extraction structurée en tableau Markdown, débogage/évolution Python avancé et rédaction professionnelle en français.
+
+> **Note sur le test Code Python :** le test initial (bug d'argument mutable par défaut, réussi à 10/10 par tous les modèles) a été remplacé par un exercice plus discriminant sur une classe `TextHistory` injectée en pièce jointe : identification et correction de **4 bugs subtils** (attribut de classe mutable partagé, *off-by-one* `>=`, mutation de liste pendant itération, division par zéro) + ajout de **2 évolutions** (`add` robuste et `remove_containing` insensible à la casse) sous contrainte de format strict.
 
 *Notes sur 10 (précision, respect des consignes et qualité du français) :*
 
 | Modèle | Architecture | Logique | Contraintes | Extraction | Code Python | Rédaction | **Moyenne** |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Qwen3.5-27B-6bit`** | Dense 27B (6-bit) | 10 | 10 | 10 | 10 | 9 | **9,8** |
-| **`Qwen3.8-27B-4bit`** | Dense 27B (4-bit) | 10 | 8,5 | 10 | 10 | 8,5 | **9,4** |
-| **`Qwen4-35B-A3B-4bit`** | MoE 3B actifs (4-bit) | 9 | 5 | 10 | 10 | 9,5 | **8,7** |
-| **`Qwen3.8-27B-OptiQ-4bit`** | Dense 27B (OptiQ 4/8-bit) | 4 | 9 | 10 | 10 | 8,5 | **8,3** |
-| **`Qwen3.5-35B-A3B-6bit`** | MoE 3B actifs (6-bit) | 9 | 4 | 9,5 | 10 | 7,5 | **8,0** |
+| **`Qwen3.5-27B-6bit`** | Dense 27B (6-bit) | 10 | 10 | 10 | 7,0 | 9 | **9,2** |
+| **`Qwen3.8-27B-4bit`** | Dense 27B (4-bit) | 10 | 8,5 | 10 | 8,5 | 8,5 | **9,1** |
+| **`Qwen4-35B-A3B-4bit`** | MoE 3B actifs (4-bit) | 9 | 5 | 10 | **10** | 9,5 | **8,7** |
+| **`Qwen3.5-35B-A3B-6bit`** | MoE 3B actifs (6-bit) | 9 | 4 | 9,5 | 8,0 | 7,5 | **7,6** |
+| **`Qwen3.8-27B-OptiQ-4bit`** | Dense 27B (OptiQ 4/8-bit) | 4 | 9 | 10 | 2,0 | 8,5 | **6,7** |
 
 ### Enseignements clés
 
-* **Modèles denses (`27B`) vs MoE (`35B-A3B`) :** les architectures denses respectent nettement mieux les contraintes strictes et négatives (ex. mots interdits), alors que les modèles MoE (3B paramètres actifs par token) se font piéger malgré leur vitesse.
-* **Meilleure précision globale :** `Qwen3.5-27B-6bit` (9,8/10) reste largement en tête, suivi par `Qwen3.8-27B-4bit` (9,4/10).
-* **Meilleur compromis rapidité / qualité :** `Qwen4-35B-A3B-4bit` (8,7/10) se démarque côté MoE grâce à un français très naturel et un sans-faute en extraction et en code Python.
-* **Cas de `OptiQ-4bit` :** bon sur les contraintes négatives (9/10), mais sa faute directe en logique (4/10) montre qu'il ne détrône pas `Qwen3.5-27B-6bit` ni même `Qwen3.8-27B-4bit`.
-* **Cas du 8-bit (`Qwen3.8-27B-8bit`) :** écarté du tableau complet car trop lent à l'inférence, bien qu'il ait montré un bon sens critique en logique.
+* **Modèles denses (`27B`) vs MoE (`35B-A3B`) :** les architectures denses restent nettement plus fiables sur les contraintes strictes et négatives, ce qui maintient `Qwen3.5-27B-6bit` (9,2/10) et `Qwen3.8-27B-4bit` (9,1/10) en tête de la moyenne générale.
+* **Roi du code Python :** `Qwen4-35B-A3B-4bit` (8,7/10 au global) est le **seul** modèle à décrocher 10/10 sur le nouveau test Python avancé, en repérant notamment le bug *off-by-one* (`>=`) manqué par tous les autres. Dès qu'il sera compatible avec `mlx-openai-server`, il sera le candidat idéal pour OpenCode.
+* **Limite de `Qwen3.5-27B-6bit` en code :** malgré son excellente rigueur générale, il rate 2 des 4 bugs subtils (`entries = []` partagé et `>=`) sur un exercice multi-contraintes, passant derrière `Qwen3.8-27B-4bit` (8,5/10) et `Qwen4-35B-A3B-4bit` (10/10) sur ce critère.
+* **Cas de `OptiQ-4bit` :** éliminé (6,7/10), avec des décrochages sévères en logique (4/10) et en débogage sur fichier joint (2/10).
 
 ## Rappel des commandes
 
