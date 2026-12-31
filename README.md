@@ -16,7 +16,7 @@
 
 - Température : en 6-bit, Qwen3.5 encaisse très bien 0,7 pour un ton plus nuancé. En 4-bit, rester autour de 0,5 – 0,6 évite les petites coquilles de français et garde le modèle bien ancré dans les extraits RAG.
 
-- Longueur max (tokens) : ton prompt ORSC vise 2 paragraphes courts + 1 question (~250 à 400 tokens réels), donc 1024 laisse une marge confortable sans jamais couper une réponse. Sur le 27B dense (plus lent), brider à 768 évite qu'il ne s'étale inutilement. (En mode app_gui_norag.py pour des échanges plus longs ou de l'analyse, tu peux monter à 1536 – 2048.)
+- Longueur max (tokens) : ton prompt ORSC vise 2 paragraphes courts + 1 question (~250 à 400 tokens réels), donc 1024 laisse une marge confortable sans jamais couper une réponse. Sur le 27B dense (plus lent), brider à 768 évite qu'il ne s'étale inutilement. (En mode `app_gui_norag.py` pour des échanges plus longs ou de l'analyse, tu peux monter à 1536 – 2048.)
 
 ## 📊 Benchmark des modèles locaux (MLX)
 
@@ -37,13 +37,13 @@
 ### Enseignements clés
 
 * **Modèles denses (`27B`) vs MoE (`35B-A3B`) :** les architectures denses restent nettement plus fiables sur les contraintes strictes et négatives, ce qui maintient `Qwen3.5-27B-6bit` (9,2/10) et `Qwen3.8-27B-4bit` (9,1/10) en tête de la moyenne générale.
-* **Roi du code Python :** `Qwen4-35B-A3B-4bit` (8,7/10 au global) est le **seul** modèle à décrocher 10/10 sur le nouveau test Python avancé, en repérant notamment le bug *off-by-one* (`>=`) manqué par tous les autres. Dès qu'il sera compatible avec `mlx-openai-server`, il sera le candidat idéal pour OpenCode.
+* **Roi du code Python :** `Qwen4-35B-A3B-4bit` (8,7/10 au global) est le **seul** modèle à décrocher 10/10 sur le nouveau test Python avancé, en repérant notamment le bug *off-by-one* (`>=`) manqué par tous les autres. Il est désormais **opérationnel dans OpenCode via `oMLX`** (~97 tok/s en génération, *tool calling* natif validé).
 * **Limite de `Qwen3.5-27B-6bit` en code :** malgré son excellente rigueur générale, il rate 2 des 4 bugs subtils (`entries = []` partagé et `>=`) sur un exercice multi-contraintes, passant derrière `Qwen3.8-27B-4bit` (8,5/10) et `Qwen4-35B-A3B-4bit` (10/10) sur ce critère.
 * **Cas de `OptiQ-4bit` :** éliminé (6,7/10), avec des décrochages sévères en logique (4/10) et en débogage sur fichier joint (2/10).
 
 En résumé, on a sous les yeux le compromis exact des LLM modernes :
-- MoE récent (Qwen4-35B-A3B) = ultra-rapide et redoutable sur les domaines très structurés et massivement entraînés (code, extraction, rédaction fluide).
-- Dense (Qwen3.5-27B-6bit) = plus lent, mais beaucoup plus fiable dès que la consigne est inhabituelle, négative ou demande un contrôle global strict.
+- MoE récent (`Qwen4-35B-A3B`) = ultra-rapide et redoutable sur les domaines très structurés et massivement entraînés (code, extraction, rédaction fluide).
+- Dense (`Qwen3.5-27B-6bit`) = plus lent, mais beaucoup plus fiable dès que la consigne est inhabituelle, négative ou demande un contrôle global strict.
 
 ## Rappel des commandes
 
@@ -70,25 +70,32 @@ Mode Sparring Partner (direct, sans RAG)
 python -m streamlit run app_gui_norag.py
 ```
 
-### Maintenance du moteur MLX
+### Maintenance des moteurs MLX
 ```bash
 pip install -U mlx-lm
+brew upgrade jundot/omlx/omlx
 ```
 
 ### Lancer l'assistant de code local (OpenCode)
-> **Mémoire unifiée :** penser à cliquer sur **🗑️ Décharger** dans Streamlit avant de lancer le serveur MLX pour ne pas cumuler deux modèles en RAM.
+> **Mémoire unifiée & port `8000` :** penser à cliquer sur **🗑️ Décharger** dans Streamlit avant de lancer un serveur local, et ne lancer **qu'un seul** des deux scripts ci-dessous à la fois.
 
-**Terminal 1 — Serveur MLX (à laisser ouvert pendant la session, `Ctrl + C` pour arrêter) :**
-```bash
-./OPENCODE.sh
-```
+**Terminal 1 — Serveur local (à laisser ouvert pendant la session, `Ctrl + C` pour arrêter) :**
+
+* **Option 1 (recommandée pour le code — `Qwen4-35B-A3B-4bit` via `oMLX`) :**
+  ```bash
+  ./OPENCODE_OMLX.sh
+  ```
+* **Option 2 (fallback — `Qwen3.5-27B-6bit` via `mlx-openai-server`) :**
+  ```bash
+  ./OPENCODE.sh
+  ```
 
 **Terminal 2 — Interface agentique OpenCode :**
 ```bash
 cd ~/Desktop/coaching_ai_lab
-opencode models   # Vérifier que mlx-local/qwen35 est listé
 opencode
 ```
+*(Dans OpenCode, taper `/models` pour choisir **`Qwen4-35B-A3B-4bit`** — variant `default` — avec `oMLX`, ou **`qwen35`** avec `OPENCODE.sh`.)*
 
 **Contrôle des modifications avant commit :**
 ```bash
@@ -96,6 +103,7 @@ git difftool -d   # Inspecter les changements de l'agent dans Meld
 ```
 
 ### Fichiers de configuration OpenCode
+* **`OPENCODE_OMLX.sh`** : lance `oMLX` sur le port `8000` en exposant `./models` (utilisé pour `Qwen4-35B-A3B-4bit`, ~97 tok/s).
 * **`OPENCODE.sh`** : lance `mlx-openai-server` sur le port `8000` avec `Qwen3.5-27B-6bit` (`--tool-call-parser qwen3_coder`, `--reasoning-parser qwen3_5`).
-* **`opencode.json`** : connecte OpenCode au serveur local (`http://127.0.0.1:8000/v1`).
+* **`opencode.json`** : connecte OpenCode au serveur local (`http://localhost:8000/v1`) avec les entrées `Qwen4-35B-A3B-4bit` et `qwen35`.
 * **`AGENTS.md`** : règles suivies par l'agent (réponses en français, utilisation de `.venv/bin/python`, interdiction de toucher `./models` et `./chroma_db`, vérification `py_compile`).
